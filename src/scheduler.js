@@ -1,8 +1,8 @@
 import cron from 'node-cron';
-import { runAction, tail } from './keka.js';
+import { resolveClockInMode, runAction, tail } from './keka.js';
 import { holidayName } from './holidays.js';
 import { appendRun } from './state.js';
-import { getClockStatus, setClockStatus } from './redis-state.js';
+import { getClockStatus, getWfhStatus, setClockStatus, setWfhStatus } from './redis-state.js';
 
 const TZ = process.env.TZ_NAME || 'Asia/Kolkata';
 
@@ -44,7 +44,8 @@ export function shouldFire(action, parts, clockStatus) {
   return false;
 }
 
-export async function fireAction(action, logger, { force = false } = {}) {
+export async function fireAction(action, logger, { force = false, mode } = {}) {
+  const resolvedMode = resolveClockInMode(mode);
   const holiday = holidayName();
   const parts = getIstDateParts();
 
@@ -75,8 +76,28 @@ export async function fireAction(action, logger, { force = false } = {}) {
     return entry;
   }
 
-  logger.info({ action, time: parts, clockStatus }, 'firing keka action');
-  const result = await runAction(action, { logger });
+  const wfhApplied =
+    action === 'login' && resolvedMode === 'remote' && !force
+      ? (await getWfhStatus(parts.date)) === 'applied'
+      : false;
+
+  logger.info(
+    { action, ...(action === 'login' ? { mode: resolvedMode } : {}), time: parts, clockStatus },
+    'firing keka action',
+  );
+  const result = await runAction(action, {
+    logger,
+    mode: resolvedMode,
+    date: parts.date,
+    wfhApplied,
+  });
+
+  if (result.wfhDone && !wfhApplied) {
+    await setWfhStatus(parts.date, 'applied').catch((err) =>
+      logger.error({ err }, 'failed to update redis wfh status'),
+    );
+  }
+
   const status = result.timedOut
     ? 'timeout'
     : result.exitCode === 0
@@ -93,6 +114,7 @@ export async function fireAction(action, logger, { force = false } = {}) {
 
   const entry = {
     action,
+    ...(action === 'login' ? { mode: resolvedMode } : {}),
     status,
     exitCode: result.exitCode,
     durationMs: result.durationMs,
