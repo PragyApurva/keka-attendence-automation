@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { getIstDateParts, shouldFire } from '../src/scheduler.js';
+import { getIstDateParts, shouldFire, formatRunSummary } from '../src/scheduler.js';
 
 test('getIstDateParts returns India time parts', () => {
   const utcDate = new Date('2026-05-13T04:30:00Z'); // 10:00 IST
@@ -57,4 +57,41 @@ test('logout does not fire after 10:30 PM IST', () => {
 test('logout skips when not clocked in', () => {
   assert.equal(shouldFire('logout', { hour: 20, minute: 0 }, null), false);
   assert.equal(shouldFire('logout', { hour: 20, minute: 0 }, 'out'), false);
+});
+
+test('formatRunSummary describes ok, skipped, and failed outcomes clearly', () => {
+  const time = { date: '2026-11-30', hour: 9, minute: 30 };
+
+  assert.equal(
+    formatRunSummary({ action: 'login', mode: 'remote', wfh: 'applied', status: 'ok', time }),
+    'Clocked in [remote]: WFH applied, then clocked in (2026-11-30 09:30 IST)',
+  );
+  assert.equal(
+    formatRunSummary({ action: 'login', mode: 'remote', wfh: 'already_applied', status: 'ok', time }),
+    'Clocked in [remote]: WFH already applied, clocked in (2026-11-30 09:30 IST)',
+  );
+  assert.equal(
+    formatRunSummary({ action: 'login', mode: 'simple', status: 'ok', time }),
+    'Clocked in [simple] (2026-11-30 09:30 IST)',
+  );
+  assert.equal(
+    formatRunSummary({ action: 'logout', status: 'ok', time: { date: '2026-11-30', hour: 20, minute: 5 } }),
+    'Clocked out (2026-11-30 20:05 IST)',
+  );
+  assert.equal(
+    formatRunSummary({ action: 'login', status: 'skipped', reason: 'already_clocked_in', time }),
+    'Skipped login: already clocked in today (2026-11-30)',
+  );
+  assert.equal(
+    formatRunSummary({ action: 'login', status: 'skipped', reason: 'outside_window', time: { date: '2026-11-30', hour: 8, minute: 43 } }),
+    'Skipped login: 08:43 IST is outside punch window',
+  );
+  assert.equal(
+    formatRunSummary({ action: 'login', status: 'skipped', reason: 'holiday:Christmas', time }),
+    'Skipped login: holiday (Christmas)',
+  );
+  assert.equal(
+    formatRunSummary({ action: 'login', status: 'failed', error: 'Error: WFH request failed: HTTP 400' }),
+    'Failed login (failed): Error: WFH request failed: HTTP 400',
+  );
 });

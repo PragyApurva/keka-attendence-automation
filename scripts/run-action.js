@@ -3,7 +3,7 @@ import 'dotenv/config';
 import fs from 'node:fs';
 import path from 'node:path';
 import pino from 'pino';
-import { fireAction } from '../src/scheduler.js';
+import { fireAction, formatRunSummary } from '../src/scheduler.js';
 
 const TOKEN_FILE = path.resolve(process.env.TOKEN_FILE || '.keka-access-token');
 
@@ -28,11 +28,34 @@ const logger = pino();
 const force = process.env.FORCE === '1';
 
 const entry = await fireAction(action, logger, { force, mode });
+const summary = formatRunSummary(entry);
 const exitCode = entry.status === 'failed' || entry.status === 'timeout' ? 1 : 0;
 
+if (process.env.GITHUB_STEP_SUMMARY) {
+  const icon = entry.status === 'ok' ? '✅' : entry.status === 'skipped' ? '⏭️' : '❌';
+  const ist = entry.time
+    ? `${entry.time.date} ${String(entry.time.hour).padStart(2, '0')}:${String(entry.time.minute).padStart(2, '0')} IST`
+    : '-';
+  const lines = [
+    `### ${icon} ${summary}`,
+    '',
+    '| Field | Value |',
+    '|---|---|',
+    `| Action | \`${entry.action}\`${entry.mode ? ` (${entry.mode})` : ''} |`,
+    `| Status | \`${entry.status}\` |`,
+    ...(entry.wfh ? [`| WFH | \`${entry.wfh}\` |`] : []),
+    ...(entry.reason ? [`| Reason | \`${entry.reason}\` |`] : []),
+    `| Time (IST) | ${ist} |`,
+    ...(entry.durationMs != null ? [`| Duration | ${entry.durationMs} ms |`] : []),
+    ...(entry.error ? [`| Error | \`${entry.error.replace(/`/g, "'")}\` |`] : []),
+    '',
+  ];
+  fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join('\n'), 'utf8');
+}
+
 if (exitCode !== 0) {
-  logger.error({ action, status: entry.status, durationMs: entry.durationMs }, 'action failed');
+  logger.error({ ...entry, summary }, summary);
 } else {
-  logger.info({ action, status: entry.status, durationMs: entry.durationMs }, 'action completed');
+  logger.info({ ...entry, summary }, summary);
 }
 process.exit(exitCode);

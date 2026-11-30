@@ -50,7 +50,7 @@ export async function fireAction(action, logger, { force = false, mode } = {}) {
   const parts = getIstDateParts();
 
   if (holiday && !force) {
-    const entry = { action, status: 'skipped', reason: `holiday:${holiday}` };
+    const entry = { action, status: 'skipped', reason: `holiday:${holiday}`, time: parts };
     appendRun(entry);
     logger.info(entry, 'skipped due to holiday');
     return entry;
@@ -112,12 +112,24 @@ export async function fireAction(action, logger, { force = false, mode } = {}) {
     logger.info({ clockStatus: newStatus }, 'redis clock status updated');
   }
 
+  let wfh;
+  if (result.stdout) {
+    try { wfh = JSON.parse(result.stdout).wfh; } catch {}
+  }
+  const error =
+    status === 'failed' || status === 'timeout'
+      ? (result.stderr?.split('\n')[0]?.trim() || 'unknown error')
+      : undefined;
+
   const entry = {
     action,
     ...(action === 'login' ? { mode: resolvedMode } : {}),
+    ...(wfh ? { wfh } : {}),
     status,
+    time: parts,
     exitCode: result.exitCode,
     durationMs: result.durationMs,
+    ...(error ? { error } : {}),
   };
   // stderrTail included in logger context for diagnosis but not written to disk
   const stderrTail = tail(result.stderr);
@@ -125,6 +137,40 @@ export async function fireAction(action, logger, { force = false, mode } = {}) {
   const level = status === 'ok' || status === 'skipped' ? 'info' : 'error';
   logger[level](stderrTail ? { ...entry, stderrTail } : entry, 'action finished');
   return entry;
+}
+
+export function formatRunSummary(entry) {
+  const hhmm = entry.time
+    ? `${String(entry.time.hour).padStart(2, '0')}:${String(entry.time.minute).padStart(2, '0')} IST`
+    : '';
+  const date = entry.time?.date || '';
+
+  if (entry.status === 'ok') {
+    if (entry.action === 'logout') return `Clocked out (${date} ${hhmm})`.trim();
+    if (entry.mode === 'remote') {
+      const wfhNote = {
+        applied: 'WFH applied, then clocked in',
+        already_applied: 'WFH already applied, clocked in',
+        cached: 'WFH already cached, clocked in',
+      }[entry.wfh] || 'clocked in';
+      return `Clocked in [remote]: ${wfhNote} (${date} ${hhmm})`.trim();
+    }
+    return `Clocked in [simple] (${date} ${hhmm})`.trim();
+  }
+
+  if (entry.status === 'skipped') {
+    const reasons = {
+      already_clocked_in: `already clocked in today (${date})`,
+      already_clocked_out: `not clocked in today (status: ${entry.clockStatus ?? 'none'})`,
+      outside_window: `${hhmm} is outside punch window`,
+    };
+    const detail = entry.reason?.startsWith('holiday:')
+      ? `holiday (${entry.reason.slice(8)})`
+      : reasons[entry.reason] || entry.reason;
+    return `Skipped ${entry.action}: ${detail}`;
+  }
+
+  return `Failed ${entry.action} (${entry.status}): ${entry.error || 'unknown error'}`;
 }
 
 export function startScheduler(logger) {
