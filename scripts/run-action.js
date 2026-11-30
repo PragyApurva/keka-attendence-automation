@@ -8,8 +8,9 @@ import { fireAction } from '../src/scheduler.js';
 const TOKEN_FILE = path.resolve(process.env.TOKEN_FILE || '.keka-access-token');
 
 const action = process.argv[2];
+const mode = process.argv[3];
 if (action !== 'login' && action !== 'logout') {
-  console.error('Usage: run-action.js <login|logout>');
+  console.error('Usage: run-action.js <login|logout> [simple|remote]');
   process.exit(1);
 }
 
@@ -26,7 +27,7 @@ if (!process.env.KEKA_ACCESS_TOKEN) {
 const logger = pino();
 const force = process.env.FORCE === '1';
 
-const entry = await fireAction(action, logger, { force });
+const entry = await fireAction(action, logger, { force, mode });
 const exitCode = entry.status === 'failed' || entry.status === 'timeout' ? 1 : 0;
 
 if (exitCode !== 0) {

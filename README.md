@@ -39,7 +39,7 @@ pm2 startup
 |--------|---------------------|----------------------------------------------------|
 | GET    | `/health`           | Uptime, schedules, today's holiday (if any)        |
 | GET    | `/runs?limit=20`    | Recent runs from `~/.workctl-scheduler/runs.log`   |
-| POST   | `/trigger/login`    | Manual punch-in. `?force=1` bypasses holiday guard |
+| POST   | `/trigger/login`    | Manual punch-in. `?force=1` bypasses holiday guard, `?mode=remote` applies WFH first |
 | POST   | `/trigger/logout`   | Manual punch-out. `?force=1` bypasses holiday      |
 
 ## Refreshing the session
@@ -50,6 +50,46 @@ re-run `npm run setup-session` to log in again.
 ## Updating holidays
 
 Edit `src/holidays.js` and restart.
+
+## Running in GitHub Actions
+
+Two workflows automate weekday punches on a 15-minute cron (`*/15 * * * 1-5`) and also support manual runs via `workflow_dispatch`:
+
+- [punch-in.yml](.github/workflows/punch-in.yml) — runs `node scripts/run-action.js login` (IST window `09:30–12:59`)
+- [punch-out.yml](.github/workflows/punch-out.yml) — runs `node scripts/run-action.js logout` (IST window `19:45–22:30`)
+
+### 1. Configure Repository Secrets
+
+Add these under **Settings → Secrets and variables → Actions → Secrets**:
+
+| Secret | Required | Description |
+|--------|----------|-------------|
+| `KEKA_REFRESH_TOKEN` | Yes | Keka OAuth refresh token from browser DevTools → Network → `connect/token` response (auto-rotated after every run) |
+| `KEKA_SUBDOMAIN` | Yes | Your Keka domain, e.g. `your-company.keka.com` |
+| `GH_PAT` | Yes | GitHub Personal Access Token with repo/Actions secrets write access so the workflow can rotate `KEKA_REFRESH_TOKEN` |
+| `UPSTASH_REDIS_REST_URL` | Recommended | Upstash Redis REST URL for daily `keka:status:<date>` and `keka:wfh:<date>` state across cron ticks |
+| `UPSTASH_REDIS_REST_TOKEN` | Recommended | Upstash Redis REST token |
+
+### 2. Optional Repository Variables
+
+Add these under **Settings → Secrets and variables → Actions → Variables**:
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `CLOCKIN_MODE` | `simple` | `simple` for direct `webclockin`, or `remote` to submit full-day WFH (`savewfh`) before `webclockin` |
+| `WFH_NOTE` | `wfh` | Note sent with the WFH request when `CLOCKIN_MODE=remote` |
+
+### 3. Run Manually
+
+From **Actions → Keka Punch-In** (or **Keka Punch-Out**) → **Run workflow**, or via GitHub CLI:
+
+```bash
+# Simple clock-in (force=true skips holiday and time-window guards)
+gh workflow run punch-in.yml -f mode=simple -f force=true
+
+# Remote clock-in (applies WFH for today, then clocks in)
+gh workflow run punch-in.yml -f mode=remote -f force=true
+```
 
 ## Deploying to Oracle Cloud Always-Free (recommended — $0/month forever)
 

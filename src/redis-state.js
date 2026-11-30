@@ -19,3 +19,11 @@ export async function getClockStatus(date) {
 export async function setClockStatus(date, status) {
   await call(`set/keka:status:${date}/${status}/ex/${TTL}`);
 }
+
+export async function getWfhStatus(date) {
+  return call(`get/keka:wfh:${date}`);
+}
+
+export async function setWfhStatus(date, status) {
+  await call(`set/keka:wfh:${date}/${status}/ex/${TTL}`);
+}

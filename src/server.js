@@ -3,6 +3,7 @@ import http from 'node:http';
 import { URL } from 'node:url';
 import pino from 'pino';
 import { startScheduler } from './scheduler.js';
+import { resolveClockInMode } from './keka.js';
 import { recentRuns } from './state.js';
 import { holidayName } from './holidays.js';
 
@@ -27,6 +28,7 @@ const server = http.createServer(async (req, res) => {
         ok: true,
         uptimeSec: Math.round((Date.now() - startedAt) / 1000),
         schedules: scheduler.schedules,
+        clockinMode: resolveClockInMode(),
         todayHoliday: holidayName(),
       });
     }
@@ -38,7 +40,13 @@ const server = http.createServer(async (req, res) => {
 
     if (route === 'POST /trigger/login') {
       const force = url.searchParams.get('force') === '1';
-      const result = await scheduler.fire('login', { force });
+      let mode;
+      try {
+        mode = resolveClockInMode(url.searchParams.get('mode') || undefined);
+      } catch (err) {
+        return json(res, 400, { error: err.message });
+      }
+      const result = await scheduler.fire('login', { force, mode });
       return json(res, 200, result);
     }
 
